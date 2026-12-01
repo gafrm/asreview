@@ -704,7 +704,7 @@ def test_model_amendment_preserves_random_calibration(review, monkeypatch, tmp_p
     finally:
         restored.close()
     # Finish calibration without executing the embedding model.
-    for _ in range(16):
+    for _ in range(before["sample_target"] - len(labels)):
         screen(review, 0)
     status = client.get(url + "/stopping").json
     assert status["phase"] == "primary"
