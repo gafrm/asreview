@@ -187,6 +187,7 @@ test("setup requires explicit key-study selection or an explicit empty list", as
     project_id: "test",
     key_record_ids: [],
     no_key_studies: true,
+    models: { primary: "elas_u4", secondary: "elas_l2" },
     parameters: {
       sample_minimum: 200,
       sample_percent: 1,
@@ -415,6 +416,7 @@ test("custom thresholds are validated and sent as numbers", async () => {
     project_id: "test",
     key_record_ids: [],
     no_key_studies: true,
+    models: { primary: "elas_u4", secondary: "elas_l2" },
     parameters: {
       sample_minimum: 20,
       sample_percent: 5,
@@ -479,4 +481,39 @@ test("random calibration displays an explicit phase and counter", async () => {
   expect(container.textContent).toContain("SAFE · Random calibration");
   expect(container.textContent).toContain("Random calibration: 24 / 200");
   expect(container.textContent).toContain("Active learning is disabled");
+});
+
+
+test("semantic-first setup sends H3 then U4 and rejects identical models", async () => {
+  ProjectAPI.configureSafe.mockResolvedValue(status({ phase: "random", model: "random", screened: 0 }));
+  await render(<SafeSetup project_id="test" onStarted={jest.fn()} />);
+  await act(async () => container.querySelector('input[type="checkbox"]').click());
+  const choose = async (index, name) => {
+    const select = container.querySelectorAll('.MuiSelect-select')[index];
+    expect(select).toBeDefined();
+    await act(async () => select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      (node) => node.getAttribute("data-value") === name,
+    );
+    expect(option).toBeDefined();
+    await act(async () => option.click());
+  };
+  await choose(1, "elas_u4");
+  expect(button("Start SAFE screening").disabled).toBe(true);
+  await choose(0, "elas_h3");
+  expect(button("Start SAFE screening").disabled).toBe(false);
+  await act(async () => button("Start SAFE screening").click());
+  expect(ProjectAPI.configureSafe).toHaveBeenCalledWith(expect.objectContaining({
+    models: { primary: "elas_h3", secondary: "elas_u4" },
+  }));
+});
+
+test("H3 primary pause offers the configured U4 secondary model", async () => {
+  await render(<SafeStopping project_id="test" status={status({
+    model: "elas_h3", models: { primary: "elas_h3", secondary: "elas_u4" },
+    stop: true, paused: true,
+  })} />);
+  expect(container.textContent).toContain("Primary screening · ELAS h3");
+  expect(button("Start ELAS u4 check")).toBeDefined();
+  expect(button("Start ELAS l2 check")).toBeUndefined();
 });
