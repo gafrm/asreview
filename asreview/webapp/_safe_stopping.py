@@ -12,6 +12,8 @@ import secrets
 import tempfile
 import time
 from dataclasses import asdict
+from fractions import Fraction
+from math import ceil
 from pathlib import Path
 from uuid import uuid4
 
@@ -66,7 +68,9 @@ def validate_models(models):
 
 
 def models_for(state):
-    return validate_models(state.get("models", {}))
+    legacy = {phase: state[f"{phase}_model"] for phase in DEFAULT_MODELS
+              if f"{phase}_model" in state}
+    return validate_models(state.get("models", legacy))
 
 
 def check_model_available(name):
@@ -259,11 +263,13 @@ def amend_models(project, state, payload):
     for name in selected.values():
         check_model_available(name)
     labeled = results(project)
-    if len(labeled) >= state["sample_target"] and labeled["label"].nunique() == 2:
+    if calibration_complete(state, labeled):
         raise ValueError("Random calibration is already complete; models are locked.")
     if len(labeled) >= state["total"]:
         raise ValueError("All screening units are already labeled.")
     state["models"] = selected
+    for phase in DEFAULT_MODELS:
+        state.pop(f"{phase}_model", None)
     event(
         state, "models_amended", previous_models=previous, models=selected,
         reason=reason.strip(), screened=len(labeled),
@@ -280,6 +286,40 @@ def streak(labels):
             break
         count += 1
     return count
+
+
+def calibration_complete(state, labeled):
+    ids = state["sample_ids"]
+    sample = labeled[labeled["record_id"].isin(ids)] if ids else labeled
+    return (
+        len(sample) >= state["sample_target"]
+        and (not ids or len(sample) == len(ids))
+        and sample["label"].nunique() == 2
+    )
+
+
+def stratified_estimate(state, labels):
+    strata = state["sample_strata"]
+    ids = []
+    population = 0
+    estimate = Fraction(0)
+    complete = True
+    for stratum in strata.values():
+        members = stratum["ids"]
+        size = stratum["population"]
+        if type(size) is not int or not members or size < len(members):
+            raise ValueError("Invalid SAFE sample stratum.")
+        ids.extend(members)
+        population += size
+        observed = [labels[x] for x in members if x in labels]
+        if len(observed) != len(members):
+            complete = False
+        else:
+            estimate += Fraction(size * sum(observed), len(members))
+    if (len(ids) != len(set(ids)) or set(ids) != set(state["sample_ids"])
+            or population != state["total"]):
+        raise ValueError("SAFE strata do not match the fixed sample and population.")
+    return estimate if complete else None
 
 
 def evaluate(state, labeled):
@@ -304,10 +344,12 @@ def evaluate(state, labeled):
     multiplier = parameters["estimate_multiplier"]
     fraction_target = (total * parameters["screened_percent"] + 99) // 100
     streak_target = parameters["secondary_exclusions" if state["phase"] == "secondary" else "primary_exclusions"]
-    estimate = total * n_relevant / n_sample if n_sample else None
-    twice_estimate = (
-        (multiplier * total * n_relevant + n_sample - 1) // n_sample if n_sample else None
-    )
+    if "sample_strata" in state:
+        exact_estimate = stratified_estimate(state, labels)
+    else:
+        exact_estimate = Fraction(total * n_relevant, n_sample) if n_sample else None
+    estimate = float(exact_estimate) if exact_estimate is not None else None
+    twice_estimate = ceil(multiplier * exact_estimate) if exact_estimate is not None else None
     key_found = sum(labels.get(x) == 1 for x in state["key_record_ids"])
     phase_labels = labeled[~labeled["record_id"].isin(state["phase_start_ids"])]
     consecutive = streak(phase_labels["label"])
@@ -362,7 +404,10 @@ def evaluate(state, labeled):
         and not invalidated
         and all(check["met"] for check in checks)
     )
-    blocked = invalidated or (state["phase"] != "random" and not sample_valid)
+    fixed_sample_finished = bool(state["sample_ids"]) and n_sample == len(state["sample_ids"])
+    blocked = invalidated or (state["phase"] != "random" and not sample_valid) or (
+        state["phase"] == "random" and fixed_sample_finished and not sample_valid
+    )
     return {
         "id": "safe",
         "phase": state["phase"],
@@ -395,12 +440,12 @@ def refresh(project, state):
     labeled = results(project)
     status = evaluate(state, labeled)
     if state["phase"] == "random" and (
-        len(labeled) >= state["sample_target"]
-        and labeled["label"].nunique() == 2
+        calibration_complete(state, labeled)
         and not status["exhausted"]
     ):
-        state["sample_ids"] = labeled["record_id"].astype(int).tolist()
-        state["phase_start_ids"] = state["sample_ids"].copy()
+        if not state["sample_ids"]:
+            state["sample_ids"] = labeled["record_id"].astype(int).tolist()
+        state["phase_start_ids"] = labeled["record_id"].astype(int).tolist()
         state["phase"] = "primary"
         event(
             state,

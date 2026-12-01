@@ -173,3 +173,27 @@ def test_configurable_model_pair():
     for models in ({"primary": "unknown"}, {"primary": "elas_l2"}, {"other": "elas_u4"}, {"primary": 3}):
         with pytest.raises(ValueError):
             safe.validate_models(models)
+
+
+def test_fixed_stratified_sample_excludes_nonrandom_labels():
+    from asreview.webapp import _safe_stopping as safe
+    config = state(total=1000, phase="random")
+    config.update(
+        model="random", sample_target=4, sample_ids=[0, 1, 2, 3],
+        phase_start_ids=[], primary_model="elas_h3", secondary_model="elas_u4",
+        sample_strata={"original": {"population": 900, "ids": [0, 1]},
+                       "supplement": {"population": 100, "ids": [2, 3]}},
+    )
+    data = pd.DataFrame({"record_id": [0, 1, 2, 4, 5], "label": [1, 0, 0, 1, 1]})
+    status = safe.evaluate(config, data)
+    assert status["screened"] == 5
+    assert status["sample_count"] == 3
+    assert status["sample_relevant"] == 1
+    assert status["estimated_relevant"] is None
+    assert status["models"] == {"primary": "elas_h3", "secondary": "elas_u4"}
+    assert not safe.calibration_complete(config, data)
+    data.loc[len(data)] = [3, 0]
+    assert safe.calibration_complete(config, data)
+    status = safe.evaluate(config, data)
+    assert status["estimated_relevant"] == 450
+    assert status["checks"][1]["target"] == 900

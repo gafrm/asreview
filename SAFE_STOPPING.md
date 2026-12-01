@@ -285,3 +285,14 @@ stopping were exercised. Manual amber highlighting and explicit exclusion
 confirmation were observed. Restart persistence and shutdown during active
 training still need separate verification. Do not expose a shared instance
 before reviewing dependency advisories.
+
+## Imported fixed stratified calibration samples
+
+Reconstructed projects may store fixed `sample_ids` and `sample_strata` (each
+stratum has a population and an ID list). Calibration counts only those sample
+IDs; other existing decisions are retained for training and total screening
+counts. The estimate is the sum of population-weighted stratum proportions,
+reported only after all fixed sample members have labels. All pre-transition
+labels are excluded from the primary streak. Legacy `primary_model` and
+`secondary_model` fields are recognized when the canonical models object is
+absent. Fixed samples must be queued first in the imported random order.
