@@ -237,6 +237,42 @@ def configure(project, payload):
     return state
 
 
+def amend_models(project, state, payload):
+    """Amend only the future model pair; never modify the sample or labels."""
+    if state["phase"] != "random" or state["model"] != "random" or any(
+        item["action"] in ("random_sample_complete", "model_selected")
+        for item in state["events"]
+    ):
+        raise ValueError("SAFE models are locked after random calibration.")
+    if payload.get("confirm") is not True:
+        raise ValueError("Explicit confirmation of the model amendment is required.")
+    reason = payload.get("reason")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 2000:
+        raise ValueError("Provide a reason for the model amendment (1–2000 characters).")
+    requested = payload.get("models")
+    if not isinstance(requested, dict) or set(requested) != set(DEFAULT_MODELS):
+        raise ValueError("Specify both models explicitly.")
+    selected = validate_models(requested)
+    previous = models_for(state)
+    if selected == previous:
+        raise ValueError("The selected model pair is already configured.")
+    for name in selected.values():
+        check_model_available(name)
+    labeled = results(project)
+    if len(labeled) >= state["sample_target"] and labeled["label"].nunique() == 2:
+        raise ValueError("Random calibration is already complete; models are locked.")
+    if len(labeled) >= state["total"]:
+        raise ValueError("All screening units are already labeled.")
+    state["models"] = selected
+    event(
+        state, "models_amended", previous_models=previous, models=selected,
+        reason=reason.strip(), screened=len(labeled),
+        configurations={phase: asdict(get_ai_config(name)["value"]) for phase, name in selected.items()},
+    )
+    save(project, state)
+    return evaluate(state, labeled)
+
+
 def streak(labels):
     count = 0
     for label in reversed(list(labels)):

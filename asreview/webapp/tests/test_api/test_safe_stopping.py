@@ -665,3 +665,50 @@ def test_random_presentation_is_independent_of_labels(review, monkeypatch):
     assert safe.results(project)["record_id"].tolist() == observed
     with project.db as db:
         assert set(db.get_last_ranking_table()["querier"]) == {"random"}
+
+
+def test_model_amendment_preserves_random_calibration(review, monkeypatch, tmp_path):
+    client, project, url = review
+    monkeypatch.setattr(safe, "check_model_available", lambda name: None)
+    assert client.post(url + "/safe", json={
+        "key_record_ids": [5], "parameters": {"sample_minimum": 10}
+    }).status_code == 201
+    for i in range(4):
+        screen(review, int(i == 0))
+    before = safe.load(project)
+    labels = safe.results(project).copy()
+    payload = {
+        "models": {"primary": "elas_h3", "secondary": "elas_u4"},
+        "reason": "Semantic-first protocol amendment",
+        "confirm": True,
+    }
+    assert client.post(url + "/safe/models", json={**payload, "confirm": False}).status_code == 400
+    assert client.post(url + "/safe/models", json={**payload, "reason": " "}).status_code == 400
+    assert safe.load(project) == before
+    response = client.post(url + "/safe/models", json=payload)
+    assert response.status_code == 200, response.json
+    assert response.json["phase"] == "random"
+    assert response.json["screened"] == 4
+    assert response.json["models"] == payload["models"]
+    after = safe.load(project)
+    assert {k: v for k, v in after.items() if k not in ("events", "models")} == {k: v for k, v in before.items() if k not in ("events", "models")}
+    assert safe.results(project).equals(labels)
+    assert after["events"][-1]["action"] == "models_amended"
+    assert after["events"][-1]["previous_models"] == safe.DEFAULT_MODELS
+    export = tmp_path / "amended.asreview"
+    project.export(export)
+    restored = asr.Project.load(export, tmp_path / "amended_restored")
+    try:
+        assert safe.load(restored) == after
+        assert safe.results(restored).equals(labels)
+    finally:
+        restored.close()
+    # Finish calibration without executing the embedding model.
+    for _ in range(16):
+        screen(review, 0)
+    status = client.get(url + "/stopping").json
+    assert status["phase"] == "primary"
+    assert status["model"] == "elas_h3"
+    assert client.post(url + "/safe/models", json={
+        **payload, "models": safe.DEFAULT_MODELS
+    }).status_code == 400

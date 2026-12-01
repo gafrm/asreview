@@ -658,6 +658,19 @@ class ProjectAPI {
       });
   }
 
+  static amendSafeModels({ project_id, models, reason, confirm }) {
+    return axios
+      .post(
+        api_url + `projects/${project_id}/safe/models`,
+        { models, reason, confirm },
+        { withCredentials: true },
+      )
+      .then((result) => result.data)
+      .catch((error) => {
+        throw axiosErrorHandler(error);
+      });
+  }
+
   static transitionSafe({ project_id, action }) {
     return axios
       .post(

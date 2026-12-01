@@ -1474,6 +1474,20 @@ def api_configure_safe(project):
     return jsonify(safe.refresh(project, state)), 201
 
 
+@bp.route("/projects/<project_id>/safe/models", methods=["POST"])
+@login_required
+@project_authorization
+@safe.serialized
+def api_amend_safe_models(project):
+    state = safe.load(project)
+    if not state:
+        raise ValueError("SAFE is not configured for this project.")
+    payload = request.get_json()
+    if not isinstance(payload, dict):
+        raise ValueError("SAFE model amendment must be an object.")
+    return jsonify(safe.amend_models(project, state, payload))
+
+
 @bp.route("/projects/<project_id>/safe/transition", methods=["POST"])
 @login_required
 @project_authorization

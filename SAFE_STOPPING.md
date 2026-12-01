@@ -34,6 +34,16 @@ and survive project export and reimport. Existing projects without stored
 parameters retain the original defaults. Use a new project for a different
 configuration; do not edit the state file to change an ongoing review.
 
+## Audited model amendment during random calibration
+
+While the project is still in random calibration, use **Amend model configuration**,
+select both models, give the methodological reason and explicitly confirm. This
+changes only the future model pair and appends a timestamped audit event with
+the previous pair, new pair, effective configurations and screening count.
+The random order, labels, sample target, seeds and thresholds are unchanged.
+The server rejects amendments after calibration has completed or active learning
+has begun, including stale requests. Export a backup before amending a real project.
+
 ## Screening procedure
 
 1. Upload the dataset. Use separate projects for the English and French datasets.

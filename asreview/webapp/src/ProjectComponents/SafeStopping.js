@@ -307,6 +307,17 @@ const SafeStopping = ({
 }) => {
   const client = useQueryClient();
   const [showDetails, setShowDetails] = React.useState(false);
+  const [amendment, setAmendment] = React.useState(null);
+  const [reason, setReason] = React.useState("");
+  const [confirmAmendment, setConfirmAmendment] = React.useState(false);
+  const amend = useMutation(ProjectAPI.amendSafeModels || (() => Promise.reject(new Error("Model amendment unavailable"))), {
+    onSuccess: () => {
+      setAmendment(null);
+      setReason("");
+      setConfirmAmendment(false);
+      refreshQueries(client, project_id);
+    },
+  });
   const { data } = useQuery(
     ["fetchStopping", { project_id }],
     ProjectAPI.fetchStopping,
@@ -338,6 +349,51 @@ const SafeStopping = ({
               Random calibration: {status.sample_count} / {status.sample_target}.
               Active learning is disabled during this phase.
             </Alert>
+          )}
+          {status.phase === "random" && !status.paused && (
+            <Stack spacing={1}>
+              <Typography variant="body2">
+                Planned models: {selectedModel(status, "primary")} → {selectedModel(status, "secondary")}
+              </Typography>
+              {!amendment ? (
+                <Button size="small" onClick={() => {
+                  amend.reset();
+                  setAmendment({ ...(status.models || defaultModels) });
+                }}>Amend model configuration</Button>
+              ) : (
+                <>
+                  <Alert severity="warning">
+                    Only the future model pair changes. All random screening decisions,
+                    sample order, key studies and thresholds are preserved.
+                    The amendment is recorded permanently in the audit history.
+                  </Alert>
+                  {["primary", "secondary"].map((phase) => (
+                    <TextField select key={phase} label={phase === "primary" ? "Primary model" : "Secondary model"}
+                      value={amendment[phase]} disabled={amend.isLoading}
+                      onChange={(event) => setAmendment((previous) => ({ ...previous, [phase]: event.target.value }))}>
+                      {modelOptions.map((name) => <MenuItem key={name} value={name}>{modelLabel(name)}</MenuItem>)}
+                    </TextField>
+                  ))}
+                  <TextField label="Reason for model amendment" multiline value={reason}
+                    disabled={amend.isLoading} onChange={(event) => setReason(event.target.value)}
+                    inputProps={{ maxLength: 2000 }} />
+                  <FormControlLabel label="I confirm this protocol amendment"
+                    control={<Checkbox checked={confirmAmendment} disabled={amend.isLoading}
+                      onChange={(event) => setConfirmAmendment(event.target.checked)} />} />
+                  {amend.isError && <Alert severity="error">{amend.error?.message}</Alert>}
+                  <Button variant="contained" disabled={amend.isLoading || !confirmAmendment || !reason.trim() ||
+                    amendment.primary === amendment.secondary ||
+                    (amendment.primary === (status.models || defaultModels).primary &&
+                     amendment.secondary === (status.models || defaultModels).secondary)}
+                    onClick={() => amend.mutate({ project_id, models: amendment, reason, confirm: true })}>
+                    Save model amendment
+                  </Button>
+                  <Button disabled={amend.isLoading} onClick={() => {
+                    setAmendment(null); setReason(""); setConfirmAmendment(false);
+                  }}>Cancel amendment</Button>
+                </>
+              )}
+            </Stack>
           )}
           {status.phase !== "random" && (
             <Stack
