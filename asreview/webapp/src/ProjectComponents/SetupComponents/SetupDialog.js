@@ -210,7 +210,7 @@ const SetupDialog = ({ project_id, mode, open, onClose }) => {
                     <FormControlLabel
                       value="safe"
                       control={<Radio disabled={safeBusy || startingStandard} />}
-                      label="SAFE screening (random calibration, then ELAS u4 and ELAS l2)"
+                      label="SAFE screening (random calibration, then two configured models)"
                     />
                     <FormControlLabel
                       value="standard"

@@ -645,11 +645,11 @@ class ProjectAPI {
       });
   }
 
-  static configureSafe({ project_id, key_record_ids, no_key_studies, seed_import, parameters }) {
+  static configureSafe({ project_id, key_record_ids, no_key_studies, seed_import, parameters, models }) {
     return axios
       .post(
         api_url + `projects/${project_id}/safe`,
-        { key_record_ids, no_key_studies, seed_import, parameters },
+        { key_record_ids, no_key_studies, seed_import, parameters, models },
         { withCredentials: true },
       )
       .then((result) => result.data)

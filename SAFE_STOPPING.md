@@ -19,11 +19,13 @@ screen. The defaults below reproduce the submitted scoping-review protocol V2.
 | Primary consecutive exclusions (ELAS u4) | 100 |
 | Secondary consecutive exclusions (ELAS l2) | 100 |
 
+Select the primary and secondary ELAS models separately before starting a new project. For the semantic-first workflow choose ELAS h3 followed by ELAS u4. Existing projects retain their original pair unless explicitly migrated by a separate audited procedure. The API accepts a `models` object with `primary` and `secondary` names. Both must be distinct. Model changes are recorded with the effective configuration in the audit events.
+
 All six accept positive integers; percentages cannot exceed 100. The random
 sample target is the larger of the minimum count and the rounded-up percentage,
 capped at the number of screening units. Both relevance classes must still be
 represented before active learning starts. All four primary stopping conditions
-remain mandatory. The primary and secondary models remain ELAS u4 and ELAS l2.
+remain mandatory. The legacy default pair remains ELAS u4 and ELAS l2.
 The setup screen can restore the defaults before screening starts.
 
 The server validates and locks the parameters when SAFE is enabled. The selected
@@ -51,7 +53,7 @@ configuration; do not edit the state file to change an ongoing review.
    `max(200, ceil(N / 100))` units (capped at N), extending the random
    phase until at least one relevant and one irrelevant unit have been labeled.
 4. The application stores the sample membership and computes the preliminary
-   relevant total as `N * sample_relevant / sample_screened`. It trains ELAS u4
+   relevant total as `N * sample_relevant / sample_screened`. It trains the selected primary model
    and waits for its ranking before serving the next record.
 5. Primary screening pauses automatically only when **all four** conditions hold.
    The following table shows the default thresholds; the evaluator and tracker
@@ -71,7 +73,7 @@ configuration; do not edit the state file to change an ongoing review.
    A compact tracker for all four conditions stays visible above the article:
    green **Met** indicators and outlined **Pending** indicators show each
    current count and target. **Show criteria** expands the calculation details.
-6. Click **Start ELAS l2 check**. Existing labels are preserved, pending unlabeled
+6. Click **Start [secondary model] check**. Existing labels are preserved, pending unlabeled
    records are released, and screening waits for the new model's ranking. The
    exclusion counter starts from zero. An inclusion resets it. This phase also
    pauses automatically at the configured secondary threshold (default: 100)
@@ -147,7 +149,7 @@ SAFE starts, so upload again if you leave or refresh the setup page.
   sample estimate and correction events remain in the project audit trail.
 - Correcting a label forces a fresh ranking. If a primary label is corrected
   during the second-model phase and invalidates the original stop, screening
-  pauses. **Return to ELAS u4 with a fresh counter** preserves all labels and
+  pauses. **Return to [primary model] with a fresh counter** preserves all labels and
   requires the configured primary exclusion streak (default: 100) anew.
   Review the original decision before using it.
 - If corrections remove one of the random sample's two classes, screening

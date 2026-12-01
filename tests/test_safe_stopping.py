@@ -164,3 +164,12 @@ def test_partial_parameters_keep_legacy_defaults():
     assert params["secondary_exclusions"] == 25
     assert params["primary_exclusions"] == 100
     assert params["sample_minimum"] == 200
+
+
+def test_configurable_model_pair():
+    from asreview.webapp import _safe_stopping as safe
+    assert safe.models_for({}) == {"primary": "elas_u4", "secondary": "elas_l2"}
+    assert safe.models_for({"models": {"primary": "elas_h3", "secondary": "elas_u4"}}) == {"primary": "elas_h3", "secondary": "elas_u4"}
+    for models in ({"primary": "unknown"}, {"primary": "elas_l2"}, {"other": "elas_u4"}, {"primary": 3}):
+        with pytest.raises(ValueError):
+            safe.validate_models(models)

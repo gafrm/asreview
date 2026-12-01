@@ -10,6 +10,7 @@ import {
   Chip,
   FormControlLabel,
   LinearProgress,
+  MenuItem,
   Stack,
   TextField,
   Typography,
@@ -20,11 +21,13 @@ import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
 import RadioButtonUnchecked from "@mui/icons-material/RadioButtonUnchecked";
 import SeedImport from "./SeedImport";
 
-const phaseNames = {
-  random: "Random sample",
-  primary: "Primary screening · ELAS u4",
-  secondary: "Second-model check · ELAS l2",
-};
+const modelLabel = (name) => name?.replace("elas_", "ELAS ") || "";
+const defaultModels = { primary: "elas_u4", secondary: "elas_l2" };
+const modelOptions = ["elas_u3", "elas_u4", "elas_u5", "elas_l2", "elas_l3", "elas_h3", "elas_h4"];
+const selectedModel = (status, phase) => modelLabel(status.models?.[phase] || defaultModels[phase]);
+const phaseName = (status) => status.phase === "random" ? "Random sample" :
+  (status.phase === "primary" ? "Primary screening" : "Second-model check") +
+  " · " + (modelLabel(status.model) || selectedModel(status, status.phase));
 
 const criterionLabels = {
   keys: "Key studies",
@@ -70,6 +73,7 @@ const refreshQueries = (client, project_id) => {
 export const SafeSetup = ({ project_id, onStarted, onBusy }) => {
   const client = useQueryClient();
   const [parameters, setParameters] = React.useState(defaultParameters);
+  const [models, setModels] = React.useState(defaultModels);
   const validParameters = parameterFields.every(([key]) =>
     validParameter(key, parameters[key]),
   );
@@ -121,8 +125,8 @@ export const SafeSetup = ({ project_id, onStarted, onBusy }) => {
             Configure the thresholds before screening. The random sample uses
             the larger of the minimum count and percentage (capped at the dataset
             size), and continues until both relevance classes are present.
-            ELAS u4 requires all four primary criteria, including all selected
-            key studies marked relevant. ELAS l2 uses a fresh exclusion counter.
+            The primary model requires all four criteria, including all selected
+            key studies marked relevant. The secondary model uses a fresh exclusion counter.
             Parameters are locked when screening starts.
           </Typography>
           <Typography variant="body2">
@@ -131,6 +135,14 @@ export const SafeSetup = ({ project_id, onStarted, onBusy }) => {
             list or the search field below; selecting a study does not label it.
             Duplicate groups count as one screening unit.
           </Typography>
+          {["primary", "secondary"].map((phase) => (
+            <TextField select key={phase} label={phase === "primary" ? "Primary model" : "Secondary model"}
+              value={models[phase]} disabled={configure.isLoading}
+              onChange={(event) => setModels((previous) => ({ ...previous, [phase]: event.target.value }))}>
+              {modelOptions.map((name) => <MenuItem key={name} value={name}>{modelLabel(name)}</MenuItem>)}
+            </TextField>
+          ))}
+          {models.primary === models.secondary && <Alert severity="error">Select two distinct models.</Alert>}
           {parameterFields.map(([key, label]) => (
             <TextField
               key={key}
@@ -217,6 +229,7 @@ export const SafeSetup = ({ project_id, onStarted, onBusy }) => {
               importBusy ||
               unresolvedImport ||
               !validParameters ||
+              models.primary === models.secondary ||
               (!noKeys && allKeys.length === 0)
             }
             onClick={() =>
@@ -224,6 +237,7 @@ export const SafeSetup = ({ project_id, onStarted, onBusy }) => {
                 project_id,
                 key_record_ids: allKeys.map((key) => key.record_id),
                 no_key_studies: noKeys,
+                models,
                 parameters: Object.fromEntries(
                   Object.entries(parameters).map(([key, value]) => [key, Number(value)]),
                 ),
@@ -246,7 +260,7 @@ export const SafeSetup = ({ project_id, onStarted, onBusy }) => {
             Start SAFE screening
           </Button>
           <Typography variant="caption">
-            The ELAS l2 phase needs the asreview-dory extension and a model
+            Semantic ELAS models need the asreview-dory extension and a model
             download. Independent quality-control screening is a separate step.
           </Typography>
         </Stack>
@@ -257,7 +271,7 @@ export const SafeSetup = ({ project_id, onStarted, onBusy }) => {
 
 export const SafeProgress = ({ status }) => (
   <Stack spacing={1}>
-    <Typography variant="subtitle1">{phaseNames[status.phase]}</Typography>
+    <Typography variant="subtitle1">{phaseName(status)}</Typography>
     <Typography variant="body2">
       {status.screened} / {status.total} screening units labeled
     </Typography>
@@ -352,7 +366,7 @@ const SafeStopping = ({
           )}
           {compact && !showDetails ? (
             <Typography variant="body2">
-              {phaseNames[status.phase]} —{" "}
+              {phaseName(status)} —{" "}
               {status.phase === "random"
                 ? `${status.sample_count} / ${status.sample_target} minimum sample`
                 : `${status.value} / ${status.params?.n ?? status.checks.find((check) => check.id === "streak")?.target ?? 100} consecutive exclusions; all conditions required`}
@@ -379,14 +393,14 @@ const SafeStopping = ({
           ) : status.stop ? (
             <Alert severity="success">
               {status.phase === "primary"
-                ? "All four primary conditions are met. Continue with ELAS l2 to check the remaining records."
+                ? `All four primary conditions are met. Continue with ${selectedModel(status, "secondary")} to check the remaining records.`
                 : "The second-model check is complete. Export the project and perform the independent quality-control review before declaring screening complete."}
             </Alert>
           ) : !status.ready ? (
             <>
               <Alert severity="info">
                 Preparing the{" "}
-                {status.model === "elas_l2" ? "ELAS l2" : "ELAS u4"} ranking.
+                {modelLabel(status.model)} ranking.
                 Screening resumes when this model is ready.
               </Alert>
               {!trainingError && (
@@ -408,12 +422,12 @@ const SafeStopping = ({
           {status.phase === "primary" &&
             status.stop &&
             !status.exhausted &&
-            actionButton("secondary", "Start ELAS l2 check")}
+            actionButton("secondary", `Start ${selectedModel(status, "secondary")} check`)}
           {status.primary_invalidated &&
             !status.exhausted &&
             actionButton(
               "reopen_primary",
-              "Return to ELAS u4 with a fresh counter",
+              `Return to ${selectedModel(status, "primary")} with a fresh counter`,
             )}
           {(!status.ready || trainingError) &&
             !status.paused &&

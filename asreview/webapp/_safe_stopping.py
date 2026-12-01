@@ -49,6 +49,34 @@ def validate_parameters(parameters):
     return result
 
 
+DEFAULT_MODELS = {"primary": "elas_u4", "secondary": "elas_l2"}
+
+
+def validate_models(models):
+    if not isinstance(models, dict) or set(models) - set(DEFAULT_MODELS):
+        raise ValueError("SAFE models must specify primary and secondary model names.")
+    selected = {**DEFAULT_MODELS, **models}
+    for name in selected.values():
+        if not isinstance(name, str):
+            raise ValueError("SAFE model names must be strings.")
+        get_ai_config(name)
+    if selected["primary"] == selected["secondary"]:
+        raise ValueError("SAFE requires two distinct models.")
+    return selected
+
+
+def models_for(state):
+    return validate_models(state.get("models", {}))
+
+
+def check_model_available(name):
+    config = get_ai_config(name)
+    try:
+        load_extension("models.feature_extractors", config["value"].feature_extractor)
+    except (ImportError, ValueError) as err:
+        raise ValueError(f"{name} feature extractor unavailable. Install required extensions and restart LAB.") from err
+
+
 def parameters_for(state):
     return validate_parameters(state.get("parameters", {}))
 
@@ -125,7 +153,9 @@ def set_model(project, state, name):
     state["generation"] = uuid4().hex
     state["ready"] = False
     state["model"] = name
-    project.update_review(model=asdict(get_ai_config(name)["value"]), model_name=name)
+    config = asdict(get_ai_config(name)["value"])
+    project.update_review(model=config, model_name=name)
+    event(state, "model_selected", phase=state["phase"], model=name, configuration=config, screened=len(results(project)))
     project.remove_review_error()
     clear_pending(project)
 
@@ -160,6 +190,10 @@ def configure(project, payload):
             dataset = db.input[["record_id", "group_id", *seed_import.FIELDS]]
         imported = seed_import.import_audit(payload["seed_import"], dataset, keys)
     parameters = validate_parameters(payload.get("parameters", {}))
+    models = validate_models(payload.get("models", {}))
+    if "models" in payload:
+        for name in models.values():
+            check_model_available(name)
     seed = secrets.randbits(32)
     order = np.random.default_rng(seed).permutation(ids).tolist()
     state = {
@@ -173,6 +207,7 @@ def configure(project, payload):
         "random_seed": seed,
         "random_order": order,
         "parameters": parameters,
+        "models": models,
         "sample_target": min(
             len(ids),
             max(
@@ -187,7 +222,7 @@ def configure(project, payload):
     }
     event(
         state, "enabled", key_record_ids=keys, random_seed=seed,
-        parameters=parameters,
+        parameters=parameters, models=models,
     )
     if imported is not None:
         state["seed_import"] = imported
@@ -229,6 +264,7 @@ def evaluate(state, labeled):
     )
     total = state["total"]
     parameters = parameters_for(state)
+    models = models_for(state)
     multiplier = parameters["estimate_multiplier"]
     fraction_target = (total * parameters["screened_percent"] + 99) // 100
     streak_target = parameters["secondary_exclusions" if state["phase"] == "secondary" else "primary_exclusions"]
@@ -297,6 +333,7 @@ def evaluate(state, labeled):
         "model": state["model"],
         "params": {"n": streak_target},
         "parameters": parameters,
+        "models": models,
         "value": consecutive,
         "stop": bool(stop),
         "exhausted": exhausted,
@@ -336,7 +373,7 @@ def refresh(project, state):
             relevant=status["sample_relevant"],
             estimated_relevant=status["estimated_relevant"],
         )
-        set_model(project, state, "elas_u4")
+        set_model(project, state, models_for(state)["primary"])
         save(project, state)
         status = evaluate(state, labeled)
     reached = bool(status["paused"])
@@ -362,24 +399,18 @@ def transition(project, state, action):
         if state["phase"] != "primary" or not status["stop"] or status["exhausted"]:
             raise ValueError("Complete all primary SAFE conditions first.")
         # Check availability before changing any phase or queue state.
-        try:
-            load_extension("models.feature_extractors", "multilingual-e5-large")
-        except (ImportError, ValueError) as err:
-            raise ValueError(
-                "ELAS l2 needs asreview-dory. Install it in this ASReview "
-                "environment, restart LAB, and try again."
-            ) from err
+        check_model_available(models_for(state)["secondary"])
         state["primary_start_ids"] = state["phase_start_ids"].copy()
         state["primary_stop_ids"] = labeled["record_id"].astype(int).tolist()
         state["phase_start_ids"] = state["primary_stop_ids"].copy()
         state["phase"] = "secondary"
-        set_model(project, state, "elas_l2")
+        set_model(project, state, models_for(state)["secondary"])
     elif action == "reopen_primary":
         if not status["primary_invalidated"]:
             raise ValueError("The primary stopping decision has not been invalidated.")
         state["phase_start_ids"] = labeled["record_id"].astype(int).tolist()
         state["phase"] = "primary"
-        set_model(project, state, "elas_u4")
+        set_model(project, state, models_for(state)["primary"])
     elif action == "retry":
         if state["phase"] == "random" or status["paused"]:
             raise ValueError("There is no model training to retry.")
